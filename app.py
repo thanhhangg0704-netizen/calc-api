@@ -3,7 +3,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
 def add(a, b):
-    return a + b
+    return a - b
 
 
 class Handler(BaseHTTPRequestHandler):
