@@ -1,0 +1,91 @@
+
+name: CI/CD Pipeline - Calc API
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop]
+    tags: ['v*']
+
+jobs:
+  # GIAI DOAN 1: KIEM THU
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies & Run pytest
+        run: |
+          pip install -r requirements.txt
+          pytest -v
+
+  # GIAI DOAN 2: BUILD VA PUSH DOCKER
+  build-and-push:
+    needs: test
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    outputs:
+      image_uri: ${{ steps.meta.outputs.image_uri }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Tao ten Image va Tag
+        id: meta
+        run: |
+          REPO_LOWER=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${GITHUB_SHA::7}"
+          fi
+          IMAGE_URI="ghcr.io/${REPO_LOWER}:${TAG}"
+          echo "image_uri=${IMAGE_URI}" >> $GITHUB_OUTPUT
+          echo "Image: ${IMAGE_URI}"
+
+      - name: Dang nhap GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build & Push Docker Image
+        run: |
+          docker build -t "${{ steps.meta.outputs.image_uri }}" .
+          docker push "${{ steps.meta.outputs.image_uri }}"
+
+  # GIAI DOAN 3: DEPLOY STAGING
+  deploy-staging:
+    needs: build-and-push
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Trien khai Staging
+        run: |
+          echo "Dang trien khai ban ${{ needs.build-and-push.outputs.image_uri }}"
+          echo "Trien khai Staging thanh cong!"
+
+  # GIAI DOAN 4: DEPLOY PRODUCTION
+  deploy-production:
+    needs: build-and-push
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Trien khai Production
+        run: |
+          echo "Da duoc duyet! Dang trien khai ban ${{ needs.build-and-push.outputs.image_uri }}"
+          echo "Trien khai Production thanh cong!"
